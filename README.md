@@ -11,7 +11,7 @@ Un lien de partage contient la fiche *dans l'adresse elle-même* (après le `#`,
 - Date de début (ramenée au lundi), fin calculée (+6 jours), dates affichées sur chaque jour.
 - Historique des semaines, « Nouvelle semaine » (avec reprise facultative d'Objectif/Ration), suppression avec confirmation.
 - Partage par lien (lecture seule + « Importer dans mon appli »), copie du lien, partage natif mobile.
-- Export PDF (A4 paysage), Excel (.xlsx, une feuille par semaine), CSV (semaine actuelle), sauvegarde/restauration JSON.
+- Export image JPG/PNG (envoyée en photo via le partage du téléphone), PDF (A4 paysage), Excel (.xlsx, une feuille par semaine), CSV (semaine actuelle), sauvegarde/restauration JSON.
 - Nom / logo de la diététicienne facultatifs (bouton ⚙).
 - Mode clair/sombre automatique.
 

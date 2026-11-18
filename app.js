@@ -177,6 +177,91 @@
   }
   $("#bExp").onclick = () => dlg("#dExp").showModal();
   $("#xPdf").onclick = () => { dlg("#dExp").close(); setTimeout(() => { fitAll(); print(); }, 50); };
+  /* ---------- Export image (dessin canvas, mise en page de la fiche papier) ---------- */
+  // Dessine la fiche ; renvoie la hauteur totale (1er appel = mesure, 2e = dessin à la bonne hauteur).
+  function drawSheet(ctx, w, logo, nom) {
+    const W = ctx.canvas.width, M = 40, LW = 200, CW = (W - 2 * M - LW) / 7, LH = 26, P = 10;
+    const F = "system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
+    const font = (s, b) => (ctx.font = `${b ? "bold " : ""}${s}px ${F}`);
+    const wrap = (txt, max) => {
+      const out = [];
+      for (const para of String(txt).split("\n")) {
+        let line = "";
+        for (const word of para.split(" ")) {
+          const t = line ? line + " " + word : word;
+          if (ctx.measureText(t).width <= max) { line = t; continue; }
+          if (line) out.push(line);
+          line = word;
+          while (ctx.measureText(line).width > max) { // mot plus large que la case : on le coupe
+            let k = line.length; while (k > 1 && ctx.measureText(line.slice(0, k)).width > max) k--;
+            out.push(line.slice(0, k)); line = line.slice(k);
+          }
+        }
+        out.push(line);
+      }
+      return out;
+    };
+    const lines = (ls, x, y, lh = LH, center) => ls.forEach((l, i) => ctx.fillText(l, center ? x - ctx.measureText(l).width / 2 : x, y + i * lh));
+    ctx.textBaseline = "top"; ctx.lineWidth = 1.5; ctx.strokeStyle = "#777";
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, ctx.canvas.height);
+    let y = M, x0 = M;
+
+    // En-tête : logo / nom (facultatif) puis Objectif et Ration
+    if (logo || nom) {
+      let by = y;
+      if (logo) { const h = 80, lw = Math.min(200, (logo.width * h) / logo.height); ctx.drawImage(logo, M + (200 - lw) / 2, by, lw, h); by += h + 6; }
+      if (nom) { font(18, true); ctx.fillStyle = "#000"; const l = wrap(nom, 200); lines(l, M + 100, by, 22, true); by += l.length * 22; }
+      x0 = M + 230; var brandBottom = by;
+    }
+    for (const [lab, val] of [["OBJECTIF :", w.objectif], ["RATION :", w.ration]]) {
+      font(16, true); ctx.fillStyle = "#000"; ctx.fillText(lab, x0, y + 3);
+      font(20); const l = wrap(val || "", W - M - x0 - 120); lines(l, x0 + 110, y); y += Math.max(1, l.length) * LH + 8;
+    }
+    y = Math.max(y, brandBottom || 0) + 14;
+    font(26, true); ctx.fillText(title(w), M, y); y += 46;
+
+    // Tableau
+    ctx.fillStyle = "#3a3a3a"; ctx.fillRect(M, y, W - 2 * M, 50);
+    font(18, true); ctx.fillStyle = "#fff";
+    DAYS.forEach((d, i) => lines([Core.dayLabel(w, i).toUpperCase()], M + LW + CW * i + CW / 2, y + 15, LH, true));
+    ctx.strokeRect(M, y, W - 2 * M, 50); y += 50;
+    const MIN = [110, 70, 110, 70, 110, 120];
+    ROWS.forEach((r, ri) => {
+      font(20); const cells = w.cells[ri].map((t) => wrap(t, CW - 2 * P));
+      font(18, true); const lab = wrap(r.toUpperCase(), LW - 2 * P);
+      const h = Math.max(MIN[ri], ...cells.map((c) => c.length * LH + 2 * P), lab.length * 24 + 2 * P);
+      ctx.fillStyle = ri % 2 ? "#fff" : "#dedede"; ctx.fillRect(M, y, W - 2 * M, h);
+      ctx.fillStyle = "#000"; lines(lab, M + LW / 2, y + (h - lab.length * 24) / 2, 24, true);
+      font(20); cells.forEach((c, di) => lines(c, M + LW + CW * di + P, y + P));
+      ctx.strokeRect(M, y, LW, h); DAYS.forEach((_, di) => ctx.strokeRect(M + LW + CW * di, y, CW, h));
+      y += h;
+    });
+
+    // Poids
+    y += 24; ctx.strokeStyle = "#000";
+    [["POIDS DÉBUT DE SEMAINE", w.pd, M], ["POIDS FIN DE SEMAINE", w.pf, W - M - 420]].forEach(([lab, v, x]) => {
+      ctx.strokeRect(x, y, 420, 74); font(15, true); ctx.fillText(lab, x + 12, y + 10);
+      font(22); ctx.fillText(v ? v + " kg" : "", x + 12, y + 36);
+    });
+    return y + 74 + M;
+  }
+  async function exportImage(type) {
+    const w = cur(), { logo: src, nom } = db.settings;
+    let logo = null;
+    if (src) { logo = new Image(); await new Promise((r) => { logo.onload = logo.onerror = r; logo.src = src; }); if (!logo.width) logo = null; }
+    const c = el("canvas", { width: 1754, height: 10 }), ctx = c.getContext("2d");
+    c.height = drawSheet(ctx, w, logo, nom); drawSheet(ctx, w, logo, nom);
+    const blob = await new Promise((r) => c.toBlob(r, type, 0.92));
+    const name = `fiche-${w.start}.${type === "image/png" ? "png" : "jpg"}`, file = new File([blob], name, { type });
+    // Téléphone : feuille de partage native (WhatsApp, SMS, mail…) ; ordinateur : téléchargement.
+    if (matchMedia("(pointer:coarse)").matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: title(w) }); return; } catch (e) { if (e.name === "AbortError") return; }
+    }
+    download(name, blob, type);
+  }
+  $("#xJpg").onclick = () => exportImage("image/jpeg");
+  $("#xPng").onclick = () => exportImage("image/png");
+  window.__drawSheet = drawSheet; // pour les tests
   $("#xCsv").onclick = () => download(`fiche-${cur().start}.csv`, "﻿" + toCSV(cur()), "text/csv;charset=utf-8");
   $("#xXlsx").onclick = () => {
     if (!window.XLSX) return toast("Bibliothèque Excel indisponible.");
