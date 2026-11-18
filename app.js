@@ -5,6 +5,11 @@
   const today = () => iso(new Date());
 
   /* ---------- Données ---------- */
+  // Logo : uniquement une image intégrée (data:), jamais une URL externe (fuite réseau + canvas « tainted »).
+  const cleanSettings = (s) => {
+    s = s || {};
+    return { nom: String(s.nom || "").slice(0, 80), logo: typeof s.logo === "string" && s.logo.startsWith("data:image/") ? s.logo : "" };
+  };
   function load() {
     const empty = { weeks: {}, current: null, settings: { nom: "", logo: "" } };
     try {
@@ -12,7 +17,7 @@
       if (!d || !d.weeks) return empty;
       for (const id in d.weeks) { const w = sanitize({ ...d.weeks[id], id }); if (w) empty.weeks[id] = w; }
       empty.current = empty.weeks[d.current] ? d.current : null;
-      empty.settings = { nom: String((d.settings || {}).nom || "").slice(0, 80), logo: typeof (d.settings || {}).logo === "string" ? d.settings.logo : "" };
+      empty.settings = cleanSettings(d.settings);
     } catch (e) { /* stockage vide ou illisible : on repart de zéro */ }
     return empty;
   }
@@ -31,8 +36,19 @@
   addEventListener("pagehide", () => { clearTimeout(timer); if (!shared) persist(); });
 
   function add(w) { db.weeks[w.id] = w; db.current = w.id; persist(); }
-  if (!ids().length) add(newWeek(monday(today())));
-  if (!db.current) db.current = ids()[0];
+  function ensureWeek() {
+    if (!ids().length) add(newWeek(monday(today())));
+    if (!db.current) db.current = ids()[0];
+  }
+  ensureWeek();
+  // Autre onglet / appli installée a enregistré : on recharge pour ne pas écraser ses saisies au prochain persist().
+  addEventListener("storage", (e) => {
+    if (e.key !== KEY) return;
+    const keep = db.current;
+    db = load();
+    if (db.weeks[keep]) db.current = keep; // garder la semaine affichée dans cet onglet
+    ensureWeek(); render();
+  });
 
   function toast(msg) {
     const t = $("#toast"); t.textContent = msg; t.classList.add("on");
@@ -252,6 +268,7 @@
     const c = el("canvas", { width: 1754, height: 10 }), ctx = c.getContext("2d");
     c.height = drawSheet(ctx, w, logo, nom); drawSheet(ctx, w, logo, nom);
     const blob = await new Promise((r) => c.toBlob(r, type, 0.92));
+    if (!blob) throw new Error("toBlob"); // canvas trop grand (limite iOS)
     const name = `fiche-${w.start}.${type === "image/png" ? "png" : "jpg"}`, file = new File([blob], name, { type });
     // Téléphone : feuille de partage native (WhatsApp, SMS, mail…) ; ordinateur : téléchargement.
     if (matchMedia("(pointer:coarse)").matches && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -259,8 +276,9 @@
     }
     download(name, blob, type);
   }
-  $("#xJpg").onclick = () => exportImage("image/jpeg");
-  $("#xPng").onclick = () => exportImage("image/png");
+  const imgFail = () => toast("Export image impossible sur cet appareil. Essayez le PDF.");
+  $("#xJpg").onclick = () => exportImage("image/jpeg").catch(imgFail);
+  $("#xPng").onclick = () => exportImage("image/png").catch(imgFail);
   window.__drawSheet = drawSheet; // pour les tests
   $("#xCsv").onclick = () => download(`fiche-${cur().start}.csv`, "﻿" + toCSV(cur()), "text/csv;charset=utf-8");
   $("#xXlsx").onclick = () => {
@@ -286,7 +304,7 @@
       if (!ws.length) throw 0;
       if (!confirm(`Fusionner ${ws.length} semaine(s) avec vos données ? Les semaines de même identifiant seront remplacées.`)) return;
       ws.forEach((w) => (db.weeks[w.id] = w));
-      if (d.settings) db.settings = { nom: String(d.settings.nom || "").slice(0, 80), logo: typeof d.settings.logo === "string" ? d.settings.logo : "" };
+      if (d.settings) db.settings = cleanSettings(d.settings);
       db.current = ws[0].id; persist(); render(); dlg("#dExp").close(); toast("Sauvegarde restaurée.");
     } catch (err) { toast("Fichier de sauvegarde invalide."); }
   };
