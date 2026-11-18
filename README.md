@@ -3,7 +3,7 @@
 Application web 100 % statique (HTML/CSS/JS, sans backend, sans compte) qui remplace la fiche papier « Consommation de la semaine ».
 Utilisable sur ordinateur et téléphone, installable (PWA) et fonctionnelle hors-ligne.
 
-**Confidentialité** : aucune donnée n'est envoyée à un serveur. Tout est stocké dans le navigateur de l'appareil (localStorage).
+**Confidentialité** : tout est stocké dans le navigateur de l'appareil (localStorage). La synchronisation entre appareils est facultative ; quand elle est activée, les données sont chiffrées sur l'appareil (AES-GCM, clé dérivée du code de synchro par PBKDF2) avant d'être envoyées à Supabase, qui ne voit ni le code ni le contenu.
 Un lien de partage contient la fiche *dans l'adresse elle-même* (après le `#`, jamais transmis au serveur) : à n'envoyer qu'aux personnes concernées.
 
 ## Fonctions
@@ -35,7 +35,12 @@ Un lien de partage contient la fiche *dans l'adresse elle-même* (après le `#`,
 
 > Après une mise à jour du code, incrémentez `VERSION` dans `sw.js` (ex. `v2`) pour forcer le rafraîchissement du cache hors-ligne.
 
-## Changer d'appareil
+## Synchroniser plusieurs appareils
+⚙ > **Créer un code** sur le premier appareil, puis ⚙ > saisir ce code > **Relier cet appareil** sur les autres. Les modifications partent ~1,5 s après la saisie et arrivent quand l'appli revient au premier plan. Fusion par semaine : la plus récemment modifiée gagne.
+Côté serveur (projet Supabase `fiche-alimentaire`) : table `sync_docs` sans accès direct, seulement les fonctions `sync_get(id)` et `sync_put(id, data, ver)` (écriture refusée si la version a changé entre-temps). L'id est dérivé du code : sans le code, on ne peut ni trouver ni lire un document.
+Limite connue : n'importe qui peut appeler `sync_put` pour créer des documents (taille plafonnée à 3 Mo chacun) ; sans conséquence sur les données existantes.
+
+## Changer d'appareil sans synchro
 **Exporter > Sauvegarde complète (.json)** sur l'ancien appareil, puis **Restaurer une sauvegarde** sur le nouveau (les semaines sont fusionnées).
 
 ## Tests

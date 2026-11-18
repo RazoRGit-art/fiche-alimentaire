@@ -63,7 +63,7 @@
       <div class="row"><button type="button" id="plCancel">Annuler</button><button class="primary">Enregistrer</button></div>
     </form>
   </section>
-  <p class="privacy no-print">🔒 Confidentialité : vos données restent sur cet appareil (stockage du navigateur). Rien n'est envoyé à un serveur. Un lien de partage contient la fiche dans l'adresse elle-même : ne l'envoyez qu'aux personnes concernées.</p>
+  <p class="privacy no-print">🔒 Confidentialité : vos données sont stockées sur cet appareil. Si vous activez la synchronisation (⚙), elles sont chiffrées sur l'appareil avant l'envoi : le serveur ne peut pas les lire. Un lien de partage contient la fiche dans l'adresse elle-même : ne l'envoyez qu'aux personnes concernées.</p>
 </main>
 
 <dialog id="dHist"><form method="dialog"><h2>Semaines enregistrées</h2><ul id="histList" class="list"></ul><div class="row"><button>Fermer</button></div></form></dialog>
@@ -95,6 +95,18 @@
   <label>Nom de la diététicienne (facultatif) <input id="setNom" maxlength="80"></label>
   <label>Logo (facultatif) <input type="file" id="setLogo" accept="image/*"></label>
   <button type="button" id="setLogoDel">Retirer le logo</button>
+  <h2 class="sub">Synchronisation entre appareils</h2>
+  <p id="syncStatus" class="hint" role="status"></p>
+  <div id="syncOff">
+    <button type="button" id="syncNew" class="primary">Créer un code (premier appareil)</button>
+    <label>Ou entrer le code affiché sur l'autre appareil <input id="syncCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
+    <button type="button" id="syncJoin">Relier cet appareil</button>
+  </div>
+  <div id="syncOn" hidden>
+    <p>Code : <code id="syncShow" class="code"></code> <button type="button" id="syncCopy">Copier</button></p>
+    <p class="hint">Tapez ce code sur l'autre appareil (⚙ › Synchronisation). Gardez-le secret : il donne accès à vos fiches. Notez-le quelque part : sans lui, impossible de relier un nouvel appareil.</p>
+    <button type="button" id="syncOffBtn">Déconnecter cet appareil</button>
+  </div>
   <div class="row"><button>Fermer</button></div></form></dialog>
 
 <div id="toast" role="status" aria-live="polite"></div>

@@ -60,6 +60,8 @@ textarea{resize:none;overflow:hidden;display:block}
 .slot mark[class]:not([class=""]){color:#111}
 mark.f-prot{background:#f7c1cf}mark.f-leg,mark.f-fruit{background:#b9f0a2}mark.f-fec{background:#ffc79e}
 mark.f-mg{background:#f3f38a}mark.f-lait{background:#c4e4e1}mark.f-sucre{background:#f7a3db}
+dialog h2.sub{font-size:1rem;margin:1.2rem 0 .4rem;padding-top:.8rem;border-top:1px solid var(--line)}
+.code{font-size:1.05rem;font-weight:700;letter-spacing:.05em;user-select:all}
 #planForm label{display:block;margin:.6rem 0;font-weight:600}
 #planForm code{font-size:.85em}
 .privacy,.hint{font-size:.85rem;color:var(--muted)}

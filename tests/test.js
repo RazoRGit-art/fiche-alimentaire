@@ -54,4 +54,26 @@ assert.deepStrictEqual(plan, [
 ]);
 assert.deepStrictEqual(C.parsePlan(""), []);
 assert.deepStrictEqual(C.cleanPlan({ lignes: 5, date: "x" }), { date: "x", besoins: "", comm: "", lignes: "" });
-console.log("OK : tous les tests passent");
+// 7. Fusion entre appareils
+const wk = (id, t, o) => ({ ...C.newWeek("2026-11-16"), id, t, objectif: o });
+const A = { weeks: { a: wk("a", 10, "A-vieux"), b: wk("b", 5, "B"), d: wk("d", 5, "D") }, deleted: {}, plan: { lignes: "x" }, planT: 1 };
+const B = { weeks: { a: wk("a", 20, "A-neuf"), c: wk("c", 1, "C"), d: wk("d", 9, "D") }, deleted: { b: 6, d: 8 }, plan: { lignes: "y" }, planT: 2 };
+const M = C.mergeDb(A, B);
+assert.deepStrictEqual(Object.keys(M.weeks), ["a", "c", "d"], "b supprimée après modif, d modifiée après suppression");
+assert.strictEqual(M.weeks.a.objectif, "A-neuf");
+assert.strictEqual(M.plan.lignes, "y");
+assert.strictEqual(JSON.stringify(C.mergeDb(A, B)), JSON.stringify(C.mergeDb(B, A)), "fusion symétrique et canonique");
+assert.strictEqual(JSON.stringify(C.mergeDb(M, {})), JSON.stringify(M), "idempotente");
+assert(C.isBlank(C.newWeek("2026-11-16")) && !C.isBlank(M.weeks.a));
+
+// 8. Chiffrement : aller-retour, mauvaise clé refusée, code normalisé
+(async () => {
+  const code = C.newSyncCode();
+  assert(/^[A-Z2-9]{5}(-[A-Z2-9]{5}){3}$/.test(code), code);
+  const k1 = await C.deriveSync(code), k2 = await C.deriveSync(code.toLowerCase().replace(/-/g, " "));
+  assert.strictEqual(k1.id, k2.id); assert(/^[0-9a-f]{64}$/.test(k1.id));
+  const box = await C.seal(k1.key, M);
+  assert.deepStrictEqual(await C.unseal(k2.key, box), M);
+  await assert.rejects(C.unseal((await C.deriveSync(C.newSyncCode())).key, box));
+  console.log("OK : tous les tests passent");
+})().catch((e) => { console.error(e); process.exit(1); });

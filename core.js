@@ -21,7 +21,7 @@
   const blankCells = () => ROWS.map(() => DAYS.map(() => ""));
   const newWeek = (start, base) => ({
     id: newId(), start, objectif: base ? base.objectif : "", ration: base ? base.ration : "",
-    cells: blankCells(), pd: "", pf: "",
+    cells: blankCells(), pd: "", pf: "", t: 0,
   });
 
   // Valide / normalise une semaine venant de l'extérieur (lien, JSON). Renvoie null si inutilisable.
@@ -33,8 +33,16 @@
       id: typeof w.id === "string" && w.id ? w.id.slice(0, 64) : newId(),
       start: monday(w.start), objectif: str(w.objectif), ration: str(w.ration), pd: str(w.pd).slice(0, 20), pf: str(w.pf).slice(0, 20),
       cells: ROWS.map((_, r) => DAYS.map((_, d) => str(Array.isArray(c[r]) ? c[r][d] : ""))),
+      t: num(w.t), // date de dernière modification (ms), sert à la fusion entre appareils
     };
   }
+  const num = (v) => (typeof v === "number" && isFinite(v) && v > 0 ? v : 0);
+  const isBlank = (w) => !w.objectif && !w.ration && !w.pd && !w.pf && w.cells.every((r) => r.every((c) => !c));
+  // Logo : uniquement une image intégrée (data:), jamais une URL externe (fuite réseau + canvas « tainted »).
+  const cleanSettings = (s) => {
+    s = s || {};
+    return { nom: str(s.nom).slice(0, 80), logo: typeof s.logo === "string" && s.logo.startsWith("data:image/") ? s.logo : "" };
+  };
 
   // Rappel (répartition journalière de la diététicienne) : texte libre, une ligne « Repas ; Heure ; Catégorie ; Quantité ».
   const cleanPlan = (p) => {
@@ -52,6 +60,54 @@
       if (cat || val) s.items.push([cat, val]);
     }
     return meals;
+  }
+
+  /* ---------- Synchro entre appareils ---------- */
+  // Fusion de deux bases : par semaine la plus récemment modifiée gagne, une suppression plus récente l'emporte ;
+  // rappel et réglages : le plus récent gagne. Sortie canonique (ordre trié) pour comparer par JSON.stringify.
+  function mergeDb(a, b) {
+    const deleted = {}, weeks = {};
+    for (const src of [a.deleted, b.deleted]) for (const [id, t] of Object.entries(src || {})) deleted[id] = Math.max(deleted[id] || 0, num(t));
+    for (const src of [a.weeks, b.weeks]) for (const [id, raw] of Object.entries(src || {})) {
+      const w = sanitize({ ...raw, id });
+      if (w && (!weeks[id] || w.t > weeks[id].t)) weeks[id] = w;
+    }
+    const out = { weeks: {}, deleted: {} };
+    for (const id of Object.keys(deleted).sort()) out.deleted[id] = deleted[id];
+    for (const id of Object.keys(weeks).sort()) if (!(deleted[id] >= weeks[id].t)) out.weeks[id] = weeks[id];
+    const newer = num(b.planT) > num(a.planT) ? b : a, newerS = num(b.settingsT) > num(a.settingsT) ? b : a;
+    out.plan = cleanPlan(newer.plan); out.planT = num(newer.planT);
+    out.settings = cleanSettings(newerS.settings); out.settingsT = num(newerS.settingsT);
+    return out;
+  }
+
+  // Code de 20 caractères (100 bits), sans caractères ambigus (0/O, 1/I/L).
+  const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const normCode = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const fmtCode = (c) => c.match(/.{1,5}/g).join("-");
+  const newSyncCode = () => fmtCode([...g.crypto.getRandomValues(new Uint8Array(20))].map((b) => ALPHA[b % ALPHA.length]).join(""));
+  // Du code on dérive (PBKDF2) la clé de chiffrement AES-GCM et l'identifiant du document : le serveur ne voit jamais le code.
+  async function deriveSync(code) {
+    const enc = new TextEncoder(), s = g.crypto.subtle;
+    const base = await s.importKey("raw", enc.encode(normCode(code)), "PBKDF2", false, ["deriveBits"]);
+    const bits = new Uint8Array(await s.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode("fiche-alimentaire-sync-v1"), iterations: 210000 }, base, 512));
+    return {
+      key: await s.importKey("raw", bits.slice(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]),
+      id: [...bits.slice(32)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+    };
+  }
+  const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return g.btoa(s); };
+  const fromB64 = (s) => Uint8Array.from(g.atob(s), (c) => c.charCodeAt(0));
+  async function seal(key, obj) {
+    const iv = g.crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await g.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, g.LZString.compressToUint8Array(JSON.stringify(obj))));
+    const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12);
+    return toB64(all);
+  }
+  async function unseal(key, b64) {
+    const all = fromB64(b64);
+    const pt = await g.crypto.subtle.decrypt({ name: "AES-GCM", iv: all.subarray(0, 12) }, key, all.subarray(12));
+    return JSON.parse(g.LZString.decompressFromUint8Array(new Uint8Array(pt)));
   }
 
   const encodeWeek = (w) =>
@@ -76,6 +132,6 @@
   const toCSV = (w) =>
     toRows(w).map((r) => r.map((v) => { v = String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }).join(";")).join("\r\n");
 
-  const api = { ROWS, DAYS, iso, parse, addDays, monday, fr, frShort, newId, newWeek, sanitize, cleanPlan, parsePlan, encodeWeek, decodeWeek, title, dayLabel, toRows, toCSV };
+  const api = { ROWS, DAYS, iso, parse, addDays, monday, fr, frShort, newId, newWeek, sanitize, isBlank, cleanSettings, cleanPlan, parsePlan, mergeDb, normCode, fmtCode, newSyncCode, deriveSync, seal, unseal, encodeWeek, decodeWeek, title, dayLabel, toRows, toCSV };
   if (typeof module !== "undefined") module.exports = api; else g.Core = api;
 })(typeof window !== "undefined" ? window : globalThis);

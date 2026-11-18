@@ -1,43 +1,37 @@
 (() => {
-  const { ROWS, DAYS, newWeek, sanitize, cleanPlan, parsePlan, encodeWeek, decodeWeek, addDays, monday, iso, fr, frShort, title, toRows, toCSV } = Core;
+  const { ROWS, DAYS, newWeek, sanitize, isBlank, cleanSettings, cleanPlan, parsePlan, mergeDb, encodeWeek, decodeWeek, addDays, monday, iso, fr, frShort, title, toRows, toCSV } = Core;
   const $ = (s) => document.querySelector(s);
   const KEY = "fiche-alimentaire-v1";
   const today = () => iso(new Date());
 
   /* ---------- Données ---------- */
-  // Logo : uniquement une image intégrée (data:), jamais une URL externe (fuite réseau + canvas « tainted »).
-  const cleanSettings = (s) => {
-    s = s || {};
-    return { nom: String(s.nom || "").slice(0, 80), logo: typeof s.logo === "string" && s.logo.startsWith("data:image/") ? s.logo : "" };
-  };
+  // Base locale = partie synchronisée (weeks, deleted, plan, settings + dates) + semaine affichée (current, propre à l'appareil).
   function load() {
-    const empty = { weeks: {}, current: null, settings: { nom: "", logo: "" }, plan: cleanPlan() };
-    try {
-      const d = JSON.parse(localStorage.getItem(KEY));
-      if (!d || !d.weeks) return empty;
-      for (const id in d.weeks) { const w = sanitize({ ...d.weeks[id], id }); if (w) empty.weeks[id] = w; }
-      empty.current = empty.weeks[d.current] ? d.current : null;
-      empty.settings = cleanSettings(d.settings);
-      empty.plan = cleanPlan(d.plan);
-    } catch (e) { /* stockage vide ou illisible : on repart de zéro */ }
-    return empty;
+    let d = {};
+    try { d = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* stockage illisible : on repart de zéro */ }
+    const m = mergeDb(d, {});
+    m.current = m.weeks[d.current] ? d.current : null;
+    return m;
   }
   let db = load();
   let shared = null; // semaine ouverte via un lien (lecture seule), jamais enregistrée tant qu'on n'importe pas
   let tab = 0;
   let view = "fiche"; // "fiche" | "plan"
+  let sync = null, syncTimer; // { code, id, key } quand l'appareil est relié (voir « Synchro »)
 
   const ids = () => Object.keys(db.weeks).sort((a, b) => db.weeks[b].start.localeCompare(db.weeks[a].start));
   const cur = () => shared || db.weeks[db.current];
-  function persist() {
+  function persist(fromSync) {
     try { localStorage.setItem(KEY, JSON.stringify(db)); }
     catch (e) { toast("⚠ Sauvegarde impossible (stockage plein ou bloqué). Faites un export JSON."); }
+    if (!fromSync) syncSoon();
   }
+  const now = () => Date.now();
   let timer;
   const saveSoon = () => { clearTimeout(timer); timer = setTimeout(persist, 250); };
   addEventListener("pagehide", () => { clearTimeout(timer); if (!shared) persist(); });
 
-  function add(w) { db.weeks[w.id] = w; db.current = w.id; persist(); }
+  function add(w) { w.t = now(); db.weeks[w.id] = w; db.current = w.id; persist(); }
   function ensureWeek() {
     if (!ids().length) add(newWeek(monday(today())));
     if (!db.current) db.current = ids()[0];
@@ -126,7 +120,7 @@
   $("#plCancel").onclick = () => planEdit(false);
   $("#planForm").addEventListener("submit", (e) => {
     e.preventDefault();
-    db.plan = cleanPlan({ date: $("#plDate").value, besoins: $("#plBesoins").value, comm: $("#plComm").value, lignes: $("#plLignes").value });
+    db.plan = cleanPlan({ date: $("#plDate").value, besoins: $("#plBesoins").value, comm: $("#plComm").value, lignes: $("#plLignes").value }); db.planT = now();
     persist(); planEdit(false); renderPlan(); toast("Rappel enregistré.");
   });
   // Onglet mobile initial : aujourd'hui si la semaine affichée est la semaine en cours, sinon lundi.
@@ -153,6 +147,7 @@
     if (t.dataset.r !== undefined) w.cells[t.dataset.r][t.dataset.c] = t.value;
     else if (["objectif", "ration", "pd", "pf"].includes(t.id)) w[t.id] = t.value;
     else return;
+    w.t = now();
     if (t.classList.contains("auto")) fit(t);
     saveSoon();
   });
@@ -160,7 +155,7 @@
     if (!Core.parse(e.target.value)) { e.target.value = cur().start; return; }
     const m = monday(e.target.value);
     if (m !== e.target.value) toast("Date ramenée au lundi de la semaine.");
-    cur().start = m; $("#start").value = m; $("#end").textContent = fr(addDays(m, 6));
+    cur().start = m; cur().t = now(); $("#start").value = m; $("#end").textContent = fr(addDays(m, 6));
     renderDays(); persist();
   });
   addEventListener("resize", fitAll);
@@ -176,7 +171,7 @@
       const del = el("button", { type: "button", textContent: "🗑", title: "Supprimer", ariaLabel: "Supprimer la semaine du " + fr(w.start) });
       del.onclick = () => {
         if (!confirm(`Supprimer définitivement la semaine du ${fr(w.start)} ?`)) return;
-        delete db.weeks[id];
+        delete db.weeks[id]; db.deleted[id] = now(); // trace pour propager la suppression aux autres appareils
         if (!ids().length) add(newWeek(monday(today())));
         if (!db.weeks[db.current]) db.current = ids()[0];
         persist(); render(); renderHist();
@@ -338,9 +333,9 @@
       const ws = Object.entries(d.weeks).map(([id, w]) => sanitize({ ...w, id })).filter(Boolean);
       if (!ws.length && !d.plan) throw 0;
       if (!confirm(`Restaurer ${ws.length} semaine(s)${d.plan ? " et le rappel (remplace le rappel actuel)" : ""} ? Les semaines de même identifiant seront remplacées.`)) return;
-      ws.forEach((w) => (db.weeks[w.id] = w));
-      if (d.settings) db.settings = cleanSettings(d.settings);
-      if (d.plan) db.plan = cleanPlan(d.plan);
+      ws.forEach((w) => { w.t = now(); db.weeks[w.id] = w; });
+      if (d.settings) { db.settings = cleanSettings(d.settings); db.settingsT = now(); }
+      if (d.plan) { db.plan = cleanPlan(d.plan); db.planT = now(); }
       if (ws.length) db.current = ws[0].id;
       persist(); render(); dlg("#dExp").close(); toast("Sauvegarde restaurée.");
     } catch (err) { toast("Fichier de sauvegarde invalide."); }
@@ -348,22 +343,96 @@
 
   /* ---------- Réglages (nom / logo) ---------- */
   $("#bSet").onclick = () => { $("#setNom").value = db.settings.nom; dlg("#dSet").showModal(); };
-  $("#setNom").oninput = (e) => { db.settings.nom = e.target.value; renderBrand(); saveSoon(); };
-  $("#setLogoDel").onclick = () => { db.settings.logo = ""; renderBrand(); persist(); };
+  $("#setNom").oninput = (e) => { db.settings.nom = e.target.value; db.settingsT = now(); renderBrand(); saveSoon(); };
+  $("#setLogoDel").onclick = () => { db.settings.logo = ""; db.settingsT = now(); renderBrand(); persist(); };
   $("#setLogo").onchange = (e) => {
     const f = e.target.files[0]; if (!f) return;
     const img = new Image(), u = URL.createObjectURL(f);
     img.onload = () => { // réduit à 300 px de large pour rester léger dans le stockage
       const s = Math.min(1, 300 / img.width), c = el("canvas", { width: Math.round(img.width * s), height: Math.round(img.height * s) });
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      db.settings.logo = c.toDataURL("image/png"); URL.revokeObjectURL(u); renderBrand(); persist();
+      db.settings.logo = c.toDataURL("image/png"); db.settingsT = now(); URL.revokeObjectURL(u); renderBrand(); persist();
     };
     img.onerror = () => toast("Image illisible.");
     img.src = u;
   };
 
+  /* ---------- Synchro entre appareils (Supabase, contenu chiffré sur l'appareil) ---------- */
+  // Clé publique « publishable » : elle ne donne accès qu'aux fonctions sync_get / sync_put (voir README).
+  const SB = "https://hqleddbjcivkqnlwzzaq.supabase.co/rest/v1/rpc/", SB_KEY = "sb_publishable_7r269wv5PaH22x0giYYFew_ZKP5P_sZ";
+  const SYNC_KEY = "fiche-alimentaire-sync";
+  async function rpc(fn, args) {
+    const r = await fetch(SB + fn, { method: "POST", headers: { apikey: SB_KEY, "Content-Type": "application/json" }, body: JSON.stringify(args) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+  function syncSoon() { if (!sync) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1500); }
+  const setStatus = (s) => ($("#syncStatus").textContent = s);
+  let syncing = null, again = false;
+  async function syncNow() {
+    if (!sync || shared) return;
+    if (syncing) { again = true; return syncing; }
+    const s = sync;
+    setStatus("Synchronisation…");
+    syncing = (async () => {
+      for (let i = 0; i < 4; i++) { // un autre appareil peut écrire entre lecture et écriture : on relit et on recommence
+        const r = await rpc("sync_get", { p_id: s.id });
+        const remote = r ? await Core.unseal(s.key, r.data) : null;
+        if (sync !== s) return; // déconnecté entre-temps
+        // Lecture + fusion + application d'un seul bloc (pas d'await) : aucune frappe ne peut se perdre au milieu.
+        const local = mergeDb(db, {}), merged = mergeDb(local, remote || {}), out = JSON.stringify(merged);
+        if (out !== JSON.stringify(local)) {
+          const keep = db.current;
+          db = merged; db.current = db.weeks[keep] ? keep : null;
+          ensureWeek(); persist(true); render();
+        }
+        if (remote && out === JSON.stringify(mergeDb(remote, {}))) break; // le serveur est déjà à jour
+        if ((await rpc("sync_put", { p_id: s.id, p_data: await Core.seal(s.key, merged), p_ver: r ? r.ver : 0 })) !== null) break;
+      }
+      setStatus("Synchronisé à " + new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + ".");
+    })().catch(() => setStatus("Hors-ligne ou serveur injoignable : les modifications restent sur l'appareil et partiront à la prochaine connexion."))
+      .finally(() => { syncing = null; if (again) { again = false; syncNow(); } });
+    return syncing;
+  }
+  // mode : "new" (créer un code), "join" (code d'un autre appareil, doit exister), "resume" (au démarrage).
+  async function connect(code, mode) {
+    if (!(window.crypto && crypto.subtle)) return toast("Synchro indisponible : ouvrez l'appli via son adresse https.");
+    const c = Core.normCode(code);
+    if (c.length !== 20) return toast("Code invalide : il doit contenir 20 caractères.");
+    setStatus("Connexion…");
+    const s = { code: Core.fmtCode(c), ...(await Core.deriveSync(c)) };
+    if (mode === "join") {
+      let found;
+      try { found = await rpc("sync_get", { p_id: s.id }); } catch (e) { return setStatus("Serveur injoignable : vérifiez la connexion et réessayez."); }
+      if (!found) { setStatus("Cet appareil n'est pas relié."); return toast("Code inconnu : vérifiez qu'il est bien recopié."); }
+      // On jette les semaines vides créées automatiquement ici, sinon doublons avec celles de l'autre appareil.
+      for (const id in db.weeks) if (isBlank(db.weeks[id])) delete db.weeks[id];
+    }
+    sync = s;
+    try { localStorage.setItem(SYNC_KEY, s.code); } catch (e) { /* il faudra retaper le code au prochain lancement */ }
+    renderSync();
+    if (mode === "join") $("#syncCode").value = "";
+    await syncNow();
+  }
+  function renderSync() {
+    $("#syncOff").hidden = !!sync; $("#syncOn").hidden = !sync;
+    if (sync) $("#syncShow").textContent = sync.code; else setStatus("Cet appareil n'est pas relié.");
+  }
+  $("#syncNew").onclick = () => connect(Core.newSyncCode(), "new");
+  $("#syncJoin").onclick = () => connect($("#syncCode").value, "join");
+  $("#syncCopy").onclick = () => navigator.clipboard.writeText(sync.code).then(() => toast("Code copié."), () => toast("Copie impossible : recopiez le code à la main."));
+  $("#syncOffBtn").onclick = () => {
+    if (!confirm("Déconnecter cet appareil ? Ses données restent ici, mais ne seront plus synchronisées.")) return;
+    sync = null; try { localStorage.removeItem(SYNC_KEY); } catch (e) {}
+    renderSync();
+  };
+  addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
+  addEventListener("online", () => syncNow());
+
   /* ---------- Démarrage ---------- */
   route();
+  renderSync();
+  try { const c = localStorage.getItem(SYNC_KEY); if (c) connect(c, "resume"); } catch (e) {}
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
   window.__app = { db: () => db, cur }; // pour les tests automatisés
 })();
