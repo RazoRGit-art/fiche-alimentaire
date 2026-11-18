@@ -46,4 +46,12 @@ const csv = C.toCSV(w);
 assert(csv.split("\r\n")[0].includes("16/11/2026 AU 22/11/2026"));
 assert(csv.includes("'=HYPERLINK"), "CSV neutralise les formules");
 assert(csv.includes('""pain""'), "guillemets échappés");
+// 6. Rappel : regroupement repas / heure, lignes vides ignorées, « ; » dans la quantité conservé
+const plan = C.parsePlan("Petit déj ; 05h15 ; Fruit ; Banane\n ; 07h00 ; Boissons ; eau\n\n ; ; Laitier ; skyr; 100g\nDîner ; 20h ; Légume ; 200g\n ; fin ; Boisson ; eau");
+assert.deepStrictEqual(plan, [
+  { repas: "Petit déj", slots: [{ heure: "05h15", items: [["Fruit", "Banane"]] }, { heure: "07h00", items: [["Boissons", "eau"], ["Laitier", "skyr; 100g"]] }] },
+  { repas: "Dîner", slots: [{ heure: "20h", items: [["Légume", "200g"]] }, { heure: "fin", items: [["Boisson", "eau"]] }] },
+]);
+assert.deepStrictEqual(C.parsePlan(""), []);
+assert.deepStrictEqual(C.cleanPlan({ lignes: 5, date: "x" }), { date: "x", besoins: "", comm: "", lignes: "" });
 console.log("OK : tous les tests passent");

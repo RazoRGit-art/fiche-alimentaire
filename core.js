@@ -36,6 +36,24 @@
     };
   }
 
+  // Rappel (répartition journalière de la diététicienne) : texte libre, une ligne « Repas ; Heure ; Catégorie ; Quantité ».
+  const cleanPlan = (p) => {
+    p = p || {};
+    return { date: str(p.date).slice(0, 40), besoins: str(p.besoins), comm: str(p.comm), lignes: typeof p.lignes === "string" ? p.lignes.slice(0, 20000) : "" };
+  };
+  // Repas/Heure vides = identiques à la ligne du dessus. Renvoie [{ repas, slots: [{ heure, items: [[cat, val]] }] }].
+  function parsePlan(text) {
+    const meals = []; let m = null, s = null;
+    for (const line of String(text || "").split("\n")) {
+      if (!line.trim()) continue;
+      const p = line.split(";"), [repas, heure, cat] = [0, 1, 2].map((i) => (p[i] || "").trim()), val = p.slice(3).join(";").trim();
+      if (repas || !m) { m = { repas, slots: [] }; meals.push(m); s = null; }
+      if (heure || !s) { s = { heure, items: [] }; m.slots.push(s); }
+      if (cat || val) s.items.push([cat, val]);
+    }
+    return meals;
+  }
+
   const encodeWeek = (w) =>
     g.LZString.compressToEncodedURIComponent(JSON.stringify({ v: 1, s: w.start, o: w.objectif, r: w.ration, c: w.cells, pd: w.pd, pf: w.pf }));
   function decodeWeek(s) {
@@ -58,6 +76,6 @@
   const toCSV = (w) =>
     toRows(w).map((r) => r.map((v) => { v = String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }).join(";")).join("\r\n");
 
-  const api = { ROWS, DAYS, iso, parse, addDays, monday, fr, frShort, newId, newWeek, sanitize, encodeWeek, decodeWeek, title, dayLabel, toRows, toCSV };
+  const api = { ROWS, DAYS, iso, parse, addDays, monday, fr, frShort, newId, newWeek, sanitize, cleanPlan, parsePlan, encodeWeek, decodeWeek, title, dayLabel, toRows, toCSV };
   if (typeof module !== "undefined") module.exports = api; else g.Core = api;
 })(typeof window !== "undefined" ? window : globalThis);

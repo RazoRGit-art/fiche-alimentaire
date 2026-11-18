@@ -1,5 +1,5 @@
 (() => {
-  const { ROWS, DAYS, newWeek, sanitize, encodeWeek, decodeWeek, addDays, monday, iso, fr, frShort, title, toRows, toCSV } = Core;
+  const { ROWS, DAYS, newWeek, sanitize, cleanPlan, parsePlan, encodeWeek, decodeWeek, addDays, monday, iso, fr, frShort, title, toRows, toCSV } = Core;
   const $ = (s) => document.querySelector(s);
   const KEY = "fiche-alimentaire-v1";
   const today = () => iso(new Date());
@@ -11,19 +11,21 @@
     return { nom: String(s.nom || "").slice(0, 80), logo: typeof s.logo === "string" && s.logo.startsWith("data:image/") ? s.logo : "" };
   };
   function load() {
-    const empty = { weeks: {}, current: null, settings: { nom: "", logo: "" } };
+    const empty = { weeks: {}, current: null, settings: { nom: "", logo: "" }, plan: cleanPlan() };
     try {
       const d = JSON.parse(localStorage.getItem(KEY));
       if (!d || !d.weeks) return empty;
       for (const id in d.weeks) { const w = sanitize({ ...d.weeks[id], id }); if (w) empty.weeks[id] = w; }
       empty.current = empty.weeks[d.current] ? d.current : null;
       empty.settings = cleanSettings(d.settings);
+      empty.plan = cleanPlan(d.plan);
     } catch (e) { /* stockage vide ou illisible : on repart de zéro */ }
     return empty;
   }
   let db = load();
   let shared = null; // semaine ouverte via un lien (lecture seule), jamais enregistrée tant qu'on n'importe pas
   let tab = 0;
+  let view = "fiche"; // "fiche" | "plan"
 
   const ids = () => Object.keys(db.weeks).sort((a, b) => db.weeks[b].start.localeCompare(db.weeks[a].start));
   const cur = () => shared || db.weeks[db.current];
@@ -93,7 +95,40 @@
     renderDays();
     renderBrand();
     showTab();
+    const pl = view === "plan" && !ro;
+    $("#paper").hidden = pl; $("#plan").hidden = !pl; $("#bPlan").textContent = pl ? "Fiche" : "Rappel";
+    if (pl) renderPlan();
   }
+
+  /* ---------- Rappel (répartition journalière) ---------- */
+  // Couleurs de surligneur comme sur la feuille de la diététicienne.
+  const FOOD = [[/viande|poisson|œuf|oeuf/i, "f-prot"], [/légume|legume/i, "f-leg"], [/féculent|feculent/i, "f-fec"], [/grasse/i, "f-mg"], [/lait/i, "f-lait"], [/sucr/i, "f-sucre"], [/fruit/i, "f-fruit"]];
+  const food = (c) => (FOOD.find(([re]) => re.test(c)) || [null, ""])[1];
+  function renderPlan() {
+    const p = db.plan, meals = parsePlan(p.lignes), kids = [];
+    if (p.date) kids.push(el("p", { className: "hint", textContent: "Plan du " + p.date }));
+    for (const [lab, val] of [["Vous avez besoin par semaine", p.besoins], ["Commentaires", p.comm]])
+      if (val) kids.push(el("div", { className: "plan-note" }, el("strong", { textContent: lab }), el("p", { textContent: val })));
+    meals.forEach((m) => kids.push(el("section", { className: "meal" }, el("h2", { textContent: m.repas || "—" }),
+      ...m.slots.map((s) => el("div", { className: "slot" },
+        ...(s.heure ? [el("div", { className: "time", textContent: s.heure })] : []),
+        el("dl", {}, ...s.items.flatMap(([c, v]) => [el("dt", { textContent: c }), el("dd", {}, el("mark", { className: food(c), textContent: v }))])))))));
+    if (!kids.length) kids.push(el("p", { className: "hint", textContent: "Aucun rappel pour l'instant. Touchez « Modifier » pour recopier la répartition donnée par la diététicienne." }));
+    $("#planView").replaceChildren(...kids);
+  }
+  const planEdit = (on) => { $("#planForm").hidden = !on; $("#planView").hidden = on; $("#bPlanEdit").hidden = on; };
+  $("#bPlan").onclick = () => { view = view === "plan" ? "fiche" : "plan"; planEdit(false); render(); scrollTo(0, 0); };
+  $("#bPlanEdit").onclick = () => {
+    const p = db.plan;
+    $("#plDate").value = p.date; $("#plBesoins").value = p.besoins; $("#plComm").value = p.comm; $("#plLignes").value = p.lignes;
+    planEdit(true);
+  };
+  $("#plCancel").onclick = () => planEdit(false);
+  $("#planForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    db.plan = cleanPlan({ date: $("#plDate").value, besoins: $("#plBesoins").value, comm: $("#plComm").value, lignes: $("#plLignes").value });
+    persist(); planEdit(false); renderPlan(); toast("Rappel enregistré.");
+  });
   // Onglet mobile initial : aujourd'hui si la semaine affichée est la semaine en cours, sinon lundi.
   function autoTab() {
     const diff = Math.round((new Date(today()) - new Date(cur().start)) / 864e5);
@@ -301,11 +336,13 @@
     try {
       const d = JSON.parse(await f.text()).data;
       const ws = Object.entries(d.weeks).map(([id, w]) => sanitize({ ...w, id })).filter(Boolean);
-      if (!ws.length) throw 0;
-      if (!confirm(`Fusionner ${ws.length} semaine(s) avec vos données ? Les semaines de même identifiant seront remplacées.`)) return;
+      if (!ws.length && !d.plan) throw 0;
+      if (!confirm(`Restaurer ${ws.length} semaine(s)${d.plan ? " et le rappel (remplace le rappel actuel)" : ""} ? Les semaines de même identifiant seront remplacées.`)) return;
       ws.forEach((w) => (db.weeks[w.id] = w));
       if (d.settings) db.settings = cleanSettings(d.settings);
-      db.current = ws[0].id; persist(); render(); dlg("#dExp").close(); toast("Sauvegarde restaurée.");
+      if (d.plan) db.plan = cleanPlan(d.plan);
+      if (ws.length) db.current = ws[0].id;
+      persist(); render(); dlg("#dExp").close(); toast("Sauvegarde restaurée.");
     } catch (err) { toast("Fichier de sauvegarde invalide."); }
   };
 

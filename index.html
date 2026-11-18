@@ -15,6 +15,7 @@
 <header class="bar no-print" id="bar">
   <strong class="app-name">Fiche alimentaire</strong>
   <div class="actions">
+    <button type="button" id="bPlan">Rappel</button>
     <button type="button" id="bHist">Semaines</button>
     <button type="button" id="bNew">+ Nouvelle</button>
     <button type="button" id="bShare">Partager</button>
@@ -50,6 +51,18 @@
       <label>Poids fin de semaine <span class="unit"><input id="pf" inputmode="decimal" maxlength="8"> kg</span></label>
     </div>
   </article>
+  <section class="paper plan" id="plan" hidden>
+    <div class="plan-head"><h1>Rappel – répartition journalière</h1><button type="button" id="bPlanEdit" class="no-print">Modifier</button></div>
+    <div id="planView"></div>
+    <form id="planForm" hidden>
+      <label>Date du plan <input id="plDate" maxlength="40"></label>
+      <label>Vous avez besoin par semaine <textarea id="plBesoins" rows="2"></textarea></label>
+      <label>Commentaires <textarea id="plComm" rows="3"></textarea></label>
+      <label>Répartition <textarea id="plLignes" rows="18" spellcheck="false"></textarea></label>
+      <p class="hint">Une ligne par aliment : <code>Repas ; Heure ; Catégorie ; Quantité</code>. Laissez Repas ou Heure vide pour garder celui de la ligne du dessus.<br>Ex. : <code>Déjeuner ; 12h00 ; Légume ; 200 g minimum</code> puis <code> ; ; Fruit ; 1 fruit</code></p>
+      <div class="row"><button type="button" id="plCancel">Annuler</button><button class="primary">Enregistrer</button></div>
+    </form>
+  </section>
   <p class="privacy no-print">🔒 Confidentialité : vos données restent sur cet appareil (stockage du navigateur). Rien n'est envoyé à un serveur. Un lien de partage contient la fiche dans l'adresse elle-même : ne l'envoyez qu'aux personnes concernées.</p>
 </main>
 

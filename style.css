@@ -46,6 +46,22 @@ textarea{resize:none;overflow:hidden;display:block}
 .weights{display:flex;justify-content:space-between;gap:1rem;margin-top:1rem}
 .weights label{flex:1;max-width:320px;border:1px solid var(--line);padding:.5rem}
 .unit{display:flex;gap:.4rem;align-items:center;text-transform:none;font-weight:400}
+.plan-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap}
+.plan-head h1{font-size:1.1rem;margin:0}
+.plan-note{border:1px solid var(--line);border-radius:6px;padding:.5rem .7rem;margin:.6rem 0}
+.plan-note p{margin:.2rem 0 0;white-space:pre-wrap}
+.meal{border:1px solid var(--line);border-radius:6px;margin:.8rem 0;overflow:hidden;break-inside:avoid}
+.meal h2{margin:0;padding:.5rem .7rem;font-size:1rem;background:var(--head);color:var(--headInk)}
+.slot{padding:.5rem .7rem}.slot+.slot{border-top:1px dashed var(--line)}
+.time{font-weight:700;color:var(--muted);font-size:.9rem;margin-bottom:.3rem}
+.slot dl{display:grid;grid-template-columns:minmax(7rem,40%) 1fr;gap:.4rem .8rem;margin:0}
+.slot dt{color:var(--muted)}.slot dd{margin:0}
+.slot mark{background:none;color:inherit;padding:0 .3rem;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.slot mark[class]:not([class=""]){color:#111}
+mark.f-prot{background:#f7c1cf}mark.f-leg,mark.f-fruit{background:#b9f0a2}mark.f-fec{background:#ffc79e}
+mark.f-mg{background:#f3f38a}mark.f-lait{background:#c4e4e1}mark.f-sucre{background:#f7a3db}
+#planForm label{display:block;margin:.6rem 0;font-weight:600}
+#planForm code{font-size:.85em}
 .privacy,.hint{font-size:.85rem;color:var(--muted)}
 .warn{color:#b3261e;font-size:.9rem}
 #toast{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);background:#222;color:#fff;padding:.6rem 1rem;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;z-index:20}
