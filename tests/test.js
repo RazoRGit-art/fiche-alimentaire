@@ -1,0 +1,49 @@
+// Lancer : node tests/test.js
+global.LZString = require("../vendor/lz-string.min.js");
+const XLSX = require("../vendor/xlsx.full.min.js");
+const assert = require("assert");
+const C = require("../core.js");
+
+// Semaine « entièrement remplie » : 42 cases multilignes, accents, guillemets, emoji, texte long, formules.
+const w = C.newWeek("2026-11-16");
+w.objectif = "Perte de poids — 2 kg"; w.ration = "1800 kcal « modérée »"; w.pd = "72,4"; w.pf = "71.8";
+for (let r = 0; r < 6; r++) for (let d = 0; d < 7; d++)
+  w.cells[r][d] = `L${r}C${d} : œuf, crème, "pain" 50g;\nligne 2 😀 éàç ${"mot ".repeat(r * 20)}`;
+w.cells[0][0] = "=HYPERLINK(\"http://x\")";
+
+// 1. Aller-retour lien de partage
+const enc = C.encodeWeek(w), url = "https://x.github.io/fiche/#s=" + enc;
+assert(/^[A-Za-z0-9+\-$]+$/.test(enc), "encodage URL-safe");
+const back = C.decodeWeek(url.split("#s=")[1]);
+assert.deepStrictEqual({ ...back, id: 0 }, { ...w, id: 0 }, "semaine identique après aller-retour");
+console.log("lien :", enc.length, "caractères pour", JSON.stringify(w.cells).length, "octets de données");
+
+// 2. Lien corrompu / hostile -> null, jamais d'exception
+for (const bad of ["", "abc", "N4Ig", enc.slice(0, 40), "%%%"]) assert.strictEqual(C.decodeWeek(bad), null);
+assert.strictEqual(C.decodeWeek(LZString.compressToEncodedURIComponent('{"s":"pas une date"}')), null);
+const odd = C.decodeWeek(LZString.compressToEncodedURIComponent('{"s":"2026-11-18","c":[[1,{}],"x"],"o":5}'));
+assert(odd.start === "2026-11-16" && odd.cells.length === 6 && odd.cells.every(r => r.length === 7 && r.every(c => c === "")), "normalisation");
+
+// 3. Dates
+assert.strictEqual(C.monday("2026-11-22"), "2026-11-16"); // dimanche -> lundi
+assert.strictEqual(C.addDays("2026-12-28", 6), "2027-01-03");
+assert.strictEqual(C.fr(C.addDays("2026-02-23", 6)), "01/03/2026");
+
+// 4. Excel : écriture puis relecture, une feuille par semaine
+const w2 = C.newWeek("2026-11-23", w);
+const wb = XLSX.utils.book_new();
+[w, w2].forEach((x, i) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(C.toRows(x)), "Sem " + i));
+const rb = XLSX.read(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }), { type: "buffer" });
+assert.strictEqual(rb.SheetNames.length, 2);
+const rows = XLSX.utils.sheet_to_json(rb.Sheets["Sem 0"], { header: 1, blankrows: true, defval: "" });
+const exp = C.toRows(w).map(r => r.map(String));
+assert.deepStrictEqual(rows.map(r => r.map(String)).slice(0, exp.length).map((r, i) => r.slice(0, exp[i].length)), exp, "xlsx = tableau");
+assert.strictEqual(rb.Sheets["Sem 0"].B6.t, "s", "'=…' reste du texte, pas une formule");
+assert.strictEqual(rows[4][1], "Lundi 16/11");
+
+// 5. CSV
+const csv = C.toCSV(w);
+assert(csv.split("\r\n")[0].includes("16/11/2026 AU 22/11/2026"));
+assert(csv.includes("'=HYPERLINK"), "CSV neutralise les formules");
+assert(csv.includes('""pain""'), "guillemets échappés");
+console.log("OK : tous les tests passent");

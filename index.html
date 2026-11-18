@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fiche alimentaire</title>
+<meta name="description" content="Fiche de suivi alimentaire hebdomadaire. Données stockées uniquement sur votre appareil.">
+<meta name="theme-color" content="#2f6f5e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar no-print" id="bar">
+  <strong class="app-name">Fiche alimentaire</strong>
+  <div class="actions">
+    <button type="button" id="bHist">Semaines</button>
+    <button type="button" id="bNew">+ Nouvelle</button>
+    <button type="button" id="bShare">Partager</button>
+    <button type="button" id="bExp">Exporter</button>
+    <button type="button" id="bSet" aria-label="Réglages">⚙</button>
+  </div>
+</header>
+
+<div id="banner" class="banner no-print" hidden>
+  <span>Fiche partagée en lecture seule.</span>
+  <button type="button" id="bImport" class="primary">Importer dans mon appli</button>
+  <button type="button" id="bLeave">Ouvrir mon appli</button>
+</div>
+
+<main>
+  <article class="paper" id="paper">
+    <div class="paper-head">
+      <div class="brand" id="brand" hidden><span id="brandName"></span></div>
+      <div class="fields">
+        <label>Objectif <textarea id="objectif" rows="1" class="auto"></textarea></label>
+        <label>Ration <textarea id="ration" rows="1" class="auto"></textarea></label>
+      </div>
+    </div>
+    <h1 class="title">
+      <span>FICHE CONSOMMATION DE LA SEMAINE DU</span>
+      <input type="date" id="start" aria-label="Date de début de semaine (ramenée au lundi)">
+      <span>AU</span> <output id="end"></output>
+    </h1>
+    <nav class="tabs no-print" id="tabs" aria-label="Jour affiché"></nav>
+    <table class="sheet" id="sheet" data-day="0"></table>
+    <div class="weights">
+      <label>Poids début de semaine <span class="unit"><input id="pd" inputmode="decimal" maxlength="8"> kg</span></label>
+      <label>Poids fin de semaine <span class="unit"><input id="pf" inputmode="decimal" maxlength="8"> kg</span></label>
+    </div>
+  </article>
+  <p class="privacy no-print">🔒 Confidentialité : vos données restent sur cet appareil (stockage du navigateur). Rien n'est envoyé à un serveur. Un lien de partage contient la fiche dans l'adresse elle-même : ne l'envoyez qu'aux personnes concernées.</p>
+</main>
+
+<dialog id="dHist"><form method="dialog"><h2>Semaines enregistrées</h2><ul id="histList" class="list"></ul><div class="row"><button>Fermer</button></div></form></dialog>
+
+<dialog id="dNew"><form method="dialog" id="fNew"><h2>Nouvelle semaine</h2>
+  <label class="inline"><input type="checkbox" id="dup" checked> Reprendre Objectif et Ration de la semaine actuelle</label>
+  <div class="row"><button value="cancel">Annuler</button><button value="ok" class="primary">Créer</button></div></form></dialog>
+
+<dialog id="dShare"><form method="dialog"><h2>Partager par lien</h2>
+  <p>Ce lien contient toute la semaine. Le destinataire la voit en lecture seule et peut l'importer.</p>
+  <input id="link" readonly aria-label="Lien de partage">
+  <p id="linkWarn" class="warn" hidden>Lien très long : certaines messageries pourraient le tronquer. Préférez l'export PDF ou JSON.</p>
+  <div class="row"><button type="button" id="bCopy" class="primary">Copier le lien</button><button type="button" id="bNative" hidden>Partager…</button><button>Fermer</button></div></form></dialog>
+
+<dialog id="dExp"><form method="dialog"><h2>Exporter / sauvegarder</h2>
+  <div class="list">
+    <button type="button" id="xPdf">PDF (A4 paysage) – semaine actuelle</button>
+    <button type="button" id="xXlsx">Excel (.xlsx) – toutes les semaines</button>
+    <button type="button" id="xCsv">CSV – semaine actuelle</button>
+    <button type="button" id="xJson">Sauvegarde complète (.json)</button>
+    <label class="filebtn">Restaurer une sauvegarde (.json)<input type="file" id="xRestore" accept=".json,application/json" hidden></label>
+  </div>
+  <p class="hint">PDF : dans la fenêtre d'impression, choisissez « Enregistrer au format PDF », format A4, paysage.</p>
+  <div class="row"><button>Fermer</button></div></form></dialog>
+
+<dialog id="dSet"><form method="dialog"><h2>Réglages</h2>
+  <label>Nom de la diététicienne (facultatif) <input id="setNom" maxlength="80"></label>
+  <label>Logo (facultatif) <input type="file" id="setLogo" accept="image/*"></label>
+  <button type="button" id="setLogoDel">Retirer le logo</button>
+  <div class="row"><button>Fermer</button></div></form></dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/lz-string.min.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
