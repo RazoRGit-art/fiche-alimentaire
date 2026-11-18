@@ -72,9 +72,25 @@
       const w = sanitize({ ...raw, id });
       if (w && (!weeks[id] || w.t > weeks[id].t)) weeks[id] = w;
     }
+    for (const id in weeks) if (deleted[id] >= weeks[id].t) delete weeks[id];
+    // Deux fiches pour le même lundi (créées chacune sur un appareil avant la liaison) : on les réunit en une seule.
+    // Déterministe (tri t puis id, t = max + 1) pour que chaque appareil obtienne exactement le même résultat.
+    const byStart = {};
+    for (const w of Object.values(weeks)) (byStart[w.start] = byStart[w.start] || []).push(w);
+    for (const ws of Object.values(byStart)) {
+      if (ws.length < 2) continue;
+      ws.sort((x, y) => y.t - x.t || (x.id < y.id ? -1 : 1));
+      const [keep, ...rest] = ws;
+      keep.t = ws[0].t + 1;
+      for (const o of rest) {
+        for (const k of ["objectif", "ration", "pd", "pf"]) if (!keep[k]) keep[k] = o[k];
+        keep.cells.forEach((r, ri) => r.forEach((c, di) => { if (!c) r[di] = o.cells[ri][di]; }));
+        deleted[o.id] = keep.t; delete weeks[o.id];
+      }
+    }
     const out = { weeks: {}, deleted: {} };
     for (const id of Object.keys(deleted).sort()) out.deleted[id] = deleted[id];
-    for (const id of Object.keys(weeks).sort()) if (!(deleted[id] >= weeks[id].t)) out.weeks[id] = weeks[id];
+    for (const id of Object.keys(weeks).sort()) out.weeks[id] = weeks[id];
     const newer = num(b.planT) > num(a.planT) ? b : a, newerS = num(b.settingsT) > num(a.settingsT) ? b : a;
     out.plan = cleanPlan(newer.plan); out.planT = num(newer.planT);
     out.settings = cleanSettings(newerS.settings); out.settingsT = num(newerS.settingsT);

@@ -362,11 +362,13 @@
   const SB = "https://hqleddbjcivkqnlwzzaq.supabase.co/rest/v1/rpc/", SB_KEY = "sb_publishable_7r269wv5PaH22x0giYYFew_ZKP5P_sZ";
   const SYNC_KEY = "fiche-alimentaire-sync";
   async function rpc(fn, args) {
-    const r = await fetch(SB + fn, { method: "POST", headers: { apikey: SB_KEY, "Content-Type": "application/json" }, body: JSON.stringify(args) });
+    const body = JSON.stringify(args);
+    // keepalive : la requête aboutit même si l'appli passe en arrière-plan (limité à 64 Ko par le navigateur)
+    const r = await fetch(SB + fn, { method: "POST", headers: { apikey: SB_KEY, "Content-Type": "application/json" }, body, keepalive: body.length < 60000 });
     if (!r.ok) throw new Error("HTTP " + r.status);
     return r.json();
   }
-  function syncSoon() { if (!sync) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1500); }
+  function syncSoon() { if (!sync) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = null; syncNow(); }, 800); }
   const setStatus = (s) => ($("#syncStatus").textContent = s);
   let syncing = null, again = false;
   async function syncNow() {
@@ -382,8 +384,9 @@
         // Lecture + fusion + application d'un seul bloc (pas d'await) : aucune frappe ne peut se perdre au milieu.
         const local = mergeDb(db, {}), merged = mergeDb(local, remote || {}), out = JSON.stringify(merged);
         if (out !== JSON.stringify(local)) {
-          const keep = db.current;
-          db = merged; db.current = db.weeks[keep] ? keep : null;
+          const keep = db.current, start = db.weeks[keep] && db.weeks[keep].start;
+          db = merged; // fiche affichée réunie avec celle de l'autre appareil : on montre la fiche réunie (même lundi)
+          db.current = db.weeks[keep] ? keep : (Object.values(db.weeks).find((w) => w.start === start) || {}).id || null;
           ensureWeek(); persist(true); render();
         }
         if (remote && out === JSON.stringify(mergeDb(remote, {}))) break; // le serveur est déjà à jour
@@ -426,8 +429,15 @@
     sync = null; try { localStorage.removeItem(SYNC_KEY); } catch (e) {}
     renderSync();
   };
-  addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
+  // Envoi immédiat si on quitte l'appli avec une saisie en attente (le navigateur mobile gèle vite la page) ;
+  // réception au retour sur l'appli, au clic dans la fenêtre, et toutes les 15 s tant qu'elle est affichée.
+  addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") return syncNow();
+    if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; persist(true); syncNow(); }
+  });
+  addEventListener("focus", () => syncNow());
   addEventListener("online", () => syncNow());
+  setInterval(() => { if (document.visibilityState === "visible") syncNow(); }, 15000);
 
   /* ---------- Démarrage ---------- */
   route();

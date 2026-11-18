@@ -55,7 +55,8 @@ assert.deepStrictEqual(plan, [
 assert.deepStrictEqual(C.parsePlan(""), []);
 assert.deepStrictEqual(C.cleanPlan({ lignes: 5, date: "x" }), { date: "x", besoins: "", comm: "", lignes: "" });
 // 7. Fusion entre appareils
-const wk = (id, t, o) => ({ ...C.newWeek("2026-11-16"), id, t, objectif: o });
+const MONDAYS = { a: "2026-11-02", b: "2026-11-09", c: "2026-11-16", d: "2026-11-23" };
+const wk = (id, t, o) => ({ ...C.newWeek(MONDAYS[id] || "2026-11-30"), id, t, objectif: o });
 const A = { weeks: { a: wk("a", 10, "A-vieux"), b: wk("b", 5, "B"), d: wk("d", 5, "D") }, deleted: {}, plan: { lignes: "x" }, planT: 1 };
 const B = { weeks: { a: wk("a", 20, "A-neuf"), c: wk("c", 1, "C"), d: wk("d", 9, "D") }, deleted: { b: 6, d: 8 }, plan: { lignes: "y" }, planT: 2 };
 const M = C.mergeDb(A, B);
@@ -65,6 +66,15 @@ assert.strictEqual(M.plan.lignes, "y");
 assert.strictEqual(JSON.stringify(C.mergeDb(A, B)), JSON.stringify(C.mergeDb(B, A)), "fusion symétrique et canonique");
 assert.strictEqual(JSON.stringify(C.mergeDb(M, {})), JSON.stringify(M), "idempotente");
 assert(C.isBlank(C.newWeek("2026-11-16")) && !C.isBlank(M.weeks.a));
+// Même lundi sur deux appareils (ids différents) -> une seule fiche, cases réunies, et ça tient dans les deux sens
+const pc = wk("pc", 50, "Obj PC"), tel = wk("tel", 60, "");
+pc.cells[0][0] = "PC lundi"; tel.cells[0][1] = "Tel mardi"; tel.cells[0][0] = "";
+const P = { weeks: { pc } }, T = { weeks: { tel } }, PT = C.mergeDb(P, T);
+assert.deepStrictEqual(Object.keys(PT.weeks), ["tel"]);
+assert.deepStrictEqual([PT.weeks.tel.objectif, PT.weeks.tel.cells[0][0], PT.weeks.tel.cells[0][1]], ["Obj PC", "PC lundi", "Tel mardi"]);
+assert.strictEqual(JSON.stringify(PT), JSON.stringify(C.mergeDb(T, P)), "symétrique");
+assert.strictEqual(JSON.stringify(C.mergeDb(T, PT)), JSON.stringify(PT), "l'ancienne copie du tél ne gagne pas sur la fusion");
+assert.strictEqual(JSON.stringify(C.mergeDb(P, PT)), JSON.stringify(PT), "ni celle du PC");
 
 // 8. Chiffrement : aller-retour, mauvaise clé refusée, code normalisé
 (async () => {
