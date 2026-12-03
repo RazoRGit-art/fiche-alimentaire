@@ -154,6 +154,8 @@
   $("#start").addEventListener("change", (e) => {
     if (!Core.parse(e.target.value)) { e.target.value = cur().start; return; }
     const m = monday(e.target.value);
+    // Deux fiches au même lundi seraient fusionnées à la synchro (cases remplies des deux côtés : une version perdue).
+    if (Object.values(db.weeks).some((w) => w !== cur() && w.start === m)) { e.target.value = cur().start; return toast("Une fiche existe déjà pour cette semaine : ouvrez-la depuis l'historique."); }
     if (m !== e.target.value) toast("Date ramenée au lundi de la semaine.");
     cur().start = m; cur().t = now(); $("#start").value = m; $("#end").textContent = fr(addDays(m, 6));
     renderDays(); persist();
@@ -330,7 +332,7 @@
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     try {
       const d = JSON.parse(await f.text()).data;
-      const ws = Object.entries(d.weeks).map(([id, w]) => sanitize({ ...w, id })).filter(Boolean);
+      const ws = Object.entries(d.weeks || {}).map(([id, w]) => sanitize({ ...w, id })).filter(Boolean);
       if (!ws.length && !d.plan) throw 0;
       if (!confirm(`Restaurer ${ws.length} semaine(s)${d.plan ? " et le rappel (remplace le rappel actuel)" : ""} ? Les semaines de même identifiant seront remplacées.`)) return;
       ws.forEach((w) => { w.t = now(); db.weeks[w.id] = w; });
@@ -411,6 +413,7 @@
       if (!found) { setStatus("Cet appareil n'est pas relié."); return toast("Code inconnu : vérifiez qu'il est bien recopié."); }
       // On jette les semaines vides créées automatiquement ici, sinon doublons avec celles de l'autre appareil.
       for (const id in db.weeks) if (isBlank(db.weeks[id])) delete db.weeks[id];
+      if (!db.weeks[db.current]) { db.current = null; ensureWeek(); } // sinon plantage si la synchro qui suit échoue
     }
     sync = s;
     try { localStorage.setItem(SYNC_KEY, s.code); } catch (e) { /* il faudra retaper le code au prochain lancement */ }
