@@ -144,10 +144,11 @@
   $("#paper").addEventListener("input", (e) => {
     if (shared) return;
     const t = e.target, w = cur();
-    if (t.dataset.r !== undefined) w.cells[t.dataset.r][t.dataset.c] = t.value;
-    else if (["objectif", "ration", "pd", "pf"].includes(t.id)) w[t.id] = t.value;
+    let k;
+    if (t.dataset.r !== undefined) { w.cells[t.dataset.r][t.dataset.c] = t.value; k = t.dataset.r + "," + t.dataset.c; }
+    else if (["objectif", "ration", "pd", "pf"].includes(t.id)) { w[t.id] = t.value; k = t.id; }
     else return;
-    w.t = now();
+    w.t = w.f[k] = now();
     if (t.classList.contains("auto")) fit(t);
     saveSoon();
   });
@@ -157,7 +158,7 @@
     // Deux fiches au même lundi seraient fusionnées à la synchro (cases remplies des deux côtés : une version perdue).
     if (Object.values(db.weeks).some((w) => w !== cur() && w.start === m)) { e.target.value = cur().start; return toast("Une fiche existe déjà pour cette semaine : ouvrez-la depuis l'historique."); }
     if (m !== e.target.value) toast("Date ramenée au lundi de la semaine.");
-    cur().start = m; cur().t = now(); $("#start").value = m; $("#end").textContent = fr(addDays(m, 6));
+    cur().start = m; cur().t = cur().f.start = now(); $("#start").value = m; $("#end").textContent = fr(addDays(m, 6));
     renderDays(); persist();
   });
   addEventListener("resize", fitAll);
@@ -335,7 +336,8 @@
       const ws = Object.entries(d.weeks || {}).map(([id, w]) => sanitize({ ...w, id })).filter(Boolean);
       if (!ws.length && !d.plan) throw 0;
       if (!confirm(`Restaurer ${ws.length} semaine(s)${d.plan ? " et le rappel (remplace le rappel actuel)" : ""} ? Les semaines de même identifiant seront remplacées.`)) return;
-      ws.forEach((w) => { w.t = now(); db.weeks[w.id] = w; });
+      // Toutes les cases datées de maintenant : la sauvegarde remplace bien la fiche sur tous les appareils.
+      ws.forEach((w) => { w.t = now(); Core.FIELDS.forEach((k) => (w.f[k] = w.t)); db.weeks[w.id] = w; });
       if (d.settings) { db.settings = cleanSettings(d.settings); db.settingsT = now(); }
       if (d.plan) { db.plan = cleanPlan(d.plan); db.planT = now(); }
       if (ws.length) db.current = ws[0].id;

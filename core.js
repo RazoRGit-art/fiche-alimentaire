@@ -21,8 +21,13 @@
   const blankCells = () => ROWS.map(() => DAYS.map(() => ""));
   const newWeek = (start, base) => ({
     id: newId(), start, objectif: base ? base.objectif : "", ration: base ? base.ration : "",
-    cells: blankCells(), pd: "", pf: "", t: 0,
+    cells: blankCells(), pd: "", pf: "", t: 0, f: {},
   });
+  // Champs d'une semaine, chacun daté (w.f[k] = ms de dernière saisie) pour fusionner case par case. Case = "ligne,jour".
+  const FIELDS = ["start", "objectif", "ration", "pd", "pf", ...ROWS.flatMap((_, r) => DAYS.map((_, d) => r + "," + d))];
+  const getF = (w, k) => { const [r, d] = k.split(","); return d === undefined ? w[k] : w.cells[r][d]; };
+  const setF = (w, k, v) => { const [r, d] = k.split(","); if (d === undefined) w[k] = v; else w.cells[r][d] = v; };
+  const stamps = (f) => { const o = {}; if (f && typeof f === "object") for (const k of FIELDS) if (num(f[k])) o[k] = num(f[k]); return o; };
 
   // Valide / normalise une semaine venant de l'extérieur (lien, JSON). Renvoie null si inutilisable.
   const str = (v) => (typeof v === "string" ? v.slice(0, MAX) : "");
@@ -34,6 +39,7 @@
       start: monday(w.start), objectif: str(w.objectif), ration: str(w.ration), pd: str(w.pd).slice(0, 20), pf: str(w.pf).slice(0, 20),
       cells: ROWS.map((_, r) => DAYS.map((_, d) => str(Array.isArray(c[r]) ? c[r][d] : ""))),
       t: num(w.t), // date de dernière modification (ms), sert à la fusion entre appareils
+      f: stamps(w.f),
     };
   }
   const num = (v) => (typeof v === "number" && isFinite(v) && v > 0 ? v : 0);
@@ -69,8 +75,22 @@
     const deleted = {}, weeks = {};
     for (const src of [a.deleted, b.deleted]) for (const [id, t] of Object.entries(src || {})) deleted[id] = Math.max(deleted[id] || 0, num(t));
     for (const src of [a.weeks, b.weeks]) for (const [id, raw] of Object.entries(src || {})) {
-      const w = sanitize({ ...raw, id });
-      if (w && (!weeks[id] || w.t > weeks[id].t)) weeks[id] = w;
+      const w = sanitize({ ...raw, id }), o = weeks[id];
+      if (!w) continue;
+      if (!o) { weeks[id] = w; continue; }
+      // Même semaine modifiée des deux côtés : case par case, la saisie la plus récente gagne ;
+      // à égalité (anciennes données sans dates par case), la version la plus récente de la semaine.
+      // Fiche sans aucune date par case (ancienne version de l'appli) : toutes ses cases comptent à sa date t.
+      const [hi, lo] = w.t > o.t || (w.t === o.t && JSON.stringify(w) > JSON.stringify(o)) ? [w, o] : [o, w];
+      const ft = (x, k) => x.f[k] || (Object.keys(x.f).length ? 0 : x.t), f = {};
+      if (!Object.keys(hi.f).length && !Object.keys(lo.f).length) { weeks[id] = hi; continue; } // deux anciennes fiches : la plus récente
+      for (const k of FIELDS) {
+        const a = ft(hi, k), b = ft(lo, k);
+        if (b > a) setF(hi, k, getF(lo, k));
+        f[k] = Math.max(a, b);
+      }
+      hi.f = stamps(f); // ordre canonique
+      weeks[id] = hi;
     }
     for (const id in weeks) if (deleted[id] >= weeks[id].t) delete weeks[id];
     // Deux fiches pour le même lundi (créées chacune sur un appareil avant la liaison) : on les réunit en une seule.
@@ -148,6 +168,6 @@
   const toCSV = (w) =>
     toRows(w).map((r) => r.map((v) => { v = String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }).join(";")).join("\r\n");
 
-  const api = { ROWS, DAYS, iso, parse, addDays, monday, fr, frShort, newId, newWeek, sanitize, isBlank, cleanSettings, cleanPlan, parsePlan, mergeDb, normCode, fmtCode, newSyncCode, deriveSync, seal, unseal, encodeWeek, decodeWeek, title, dayLabel, toRows, toCSV };
+  const api = { ROWS, DAYS, FIELDS, iso, parse, addDays, monday, fr, frShort, newId, newWeek, sanitize, isBlank, cleanSettings, cleanPlan, parsePlan, mergeDb, normCode, fmtCode, newSyncCode, deriveSync, seal, unseal, encodeWeek, decodeWeek, title, dayLabel, toRows, toCSV };
   if (typeof module !== "undefined") module.exports = api; else g.Core = api;
 })(typeof window !== "undefined" ? window : globalThis);

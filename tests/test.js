@@ -75,6 +75,21 @@ assert.deepStrictEqual([PT.weeks.tel.objectif, PT.weeks.tel.cells[0][0], PT.week
 assert.strictEqual(JSON.stringify(PT), JSON.stringify(C.mergeDb(T, P)), "symétrique");
 assert.strictEqual(JSON.stringify(C.mergeDb(T, PT)), JSON.stringify(PT), "l'ancienne copie du tél ne gagne pas sur la fusion");
 assert.strictEqual(JSON.stringify(C.mergeDb(P, PT)), JSON.stringify(PT), "ni celle du PC");
+// Même semaine modifiée sur deux appareils : fusion case par case, la saisie la plus récente gagne
+const base = wk("s", 10, "obj");
+const pcS = JSON.parse(JSON.stringify(base)), telS = JSON.parse(JSON.stringify(base));
+pcS.cells[0][0] = "PC lundi"; pcS.f["0,0"] = 100; pcS.cells[1][1] = "PC v1"; pcS.f["1,1"] = 100; pcS.t = 100;
+telS.cells[2][3] = "Tel mercredi"; telS.f["2,3"] = 90; telS.cells[1][1] = "Tel v2"; telS.f["1,1"] = 95; telS.t = 95;
+const S = C.mergeDb({ weeks: { s: pcS } }, { weeks: { s: telS } }).weeks.s;
+assert.deepStrictEqual([S.cells[0][0], S.cells[2][3], S.cells[1][1], S.objectif, S.t], ["PC lundi", "Tel mercredi", "PC v1", "obj", 100]);
+const SM = C.mergeDb({ weeks: { s: pcS } }, { weeks: { s: telS } });
+assert.strictEqual(JSON.stringify(SM), JSON.stringify(C.mergeDb({ weeks: { s: telS } }, { weeks: { s: pcS } })), "symétrique");
+assert.strictEqual(JSON.stringify(C.mergeDb(SM, { weeks: { s: telS } })), JSON.stringify(SM), "stable");
+// Anciennes données sans dates par case : comportement d'avant (la semaine la plus récente gagne)
+assert.strictEqual(C.mergeDb({ weeks: { a: wk("a", 1, "vieux") } }, { weeks: { a: wk("a", 2, "neuf") } }).weeks.a.objectif, "neuf");
+// Appareil resté sur l'ancienne version (fiche sans dates par case, modifiée après) : sa saisie n'est pas écrasée
+const oldDev = JSON.parse(JSON.stringify(pcS)); oldDev.f = {}; oldDev.t = 200; oldDev.cells[0][0] = "ancien appareil";
+assert.strictEqual(C.mergeDb({ weeks: { s: pcS } }, { weeks: { s: oldDev } }).weeks.s.cells[0][0], "ancien appareil");
 
 // 8. Chiffrement : aller-retour, mauvaise clé refusée, code normalisé
 (async () => {
