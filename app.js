@@ -384,10 +384,11 @@
         // Lecture + fusion + application d'un seul bloc (pas d'await) : aucune frappe ne peut se perdre au milieu.
         const local = mergeDb(db, {}), merged = mergeDb(local, remote || {}), out = JSON.stringify(merged);
         if (out !== JSON.stringify(local)) {
-          const keep = db.current, start = db.weeks[keep] && db.weeks[keep].start;
+          const keep = db.current, start = db.weeks[keep] && db.weeks[keep].start, latest = keep === ids()[0];
           db = merged; // fiche affichée réunie avec celle de l'autre appareil : on montre la fiche réunie (même lundi)
-          db.current = db.weeks[keep] ? keep : (Object.values(db.weeks).find((w) => w.start === start) || {}).id || null;
-          ensureWeek(); persist(true); render();
+          // On était sur la semaine la plus récente : on suit une « Nouvelle » semaine créée sur l'autre appareil.
+          db.current = latest ? ids()[0] : db.weeks[keep] ? keep : (Object.values(db.weeks).find((w) => w.start === start) || {}).id || null;
+          ensureWeek(); if (db.current !== keep) autoTab(); persist(true); render();
         }
         if (remote && out === JSON.stringify(mergeDb(remote, {}))) break; // le serveur est déjà à jour
         if ((await rpc("sync_put", { p_id: s.id, p_data: await Core.seal(s.key, merged), p_ver: r ? r.ver : 0 })) !== null) break;
